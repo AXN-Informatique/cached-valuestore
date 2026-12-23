@@ -24,9 +24,11 @@ class CachedValuestore extends Valuestore
      * The file is replaced atomically: the values are written to a temporary
      * file in the same directory, which is then renamed over the target. A
      * concurrent reader sees the previous contents or the new ones, never an
-     * empty or partial file. When no temporary file can be created in that
-     * directory (not writable, missing), the file is written in place, as
-     * spatie/valuestore does.
+     * empty or partial file. The replaced file keeps its permissions, owner
+     * and group. When no temporary file can be created in that directory (not
+     * writable, missing), or when the process may not give it the owner and
+     * group of the existing file (another user wrote it), the file is written
+     * in place, as spatie/valuestore does.
      *
      * @param  array $values
      * @return $this
@@ -60,6 +62,14 @@ class CachedValuestore extends Valuestore
             ? fileperms($target) & 0777
             : 0666 & ~umask());
 
+        // rename() would hand the file to the process user: a web server that
+        // reads it through its owner or group would then lose access.
+        if (file_exists($target) && ! $this->takeOwnershipOf($target, $temporaryFile)) {
+            @unlink($temporaryFile);
+
+            return parent::setContent($values);
+        }
+
         if (file_put_contents($temporaryFile, json_encode($values)) === false) {
             @unlink($temporaryFile);
 
@@ -69,6 +79,29 @@ class CachedValuestore extends Valuestore
         rename($temporaryFile, $target);
 
         return $this;
+    }
+
+    /**
+     * Gives the temporary file the owner and group of the target. Changing
+     * the owner takes root, changing the group a member of it: false when the
+     * process may not do so.
+     */
+    private function takeOwnershipOf(string $target, string $temporaryFile): bool
+    {
+        $owner = fileowner($target);
+        $group = filegroup($target);
+
+        if (fileowner($temporaryFile) !== $owner) {
+            @chown($temporaryFile, $owner);
+        }
+
+        if (filegroup($temporaryFile) !== $group) {
+            @chgrp($temporaryFile, $group);
+        }
+
+        clearstatcache(true, $temporaryFile);
+
+        return fileowner($temporaryFile) === $owner && filegroup($temporaryFile) === $group;
     }
 
     /**

@@ -55,6 +55,20 @@ class AtomicWriteTest extends TestCase
         $this->assertSame(0640, fileperms($this->filename) & 0777);
     }
 
+    public function test_put_keeps_the_group_of_the_existing_file()
+    {
+        $group = $this->supplementaryGroup();
+        $valuestore = CachedValuestore::make($this->filename, ['first' => 1]);
+        chgrp($this->filename, $group);
+        $inodeBefore = fileinode($this->filename);
+
+        $valuestore->put('second', 2);
+        clearstatcache();
+
+        $this->assertSame($group, filegroup($this->filename));
+        $this->assertNotSame($inodeBefore, fileinode($this->filename));
+    }
+
     public function test_a_new_file_gets_the_permissions_of_a_plain_write()
     {
         CachedValuestore::make($this->filename, ['first' => 1]);
@@ -110,5 +124,20 @@ class AtomicWriteTest extends TestCase
         $valuestore->flush();
 
         $this->assertFileDoesNotExist($this->filename);
+    }
+
+    private function supplementaryGroup(): int
+    {
+        if (! function_exists('posix_getgroups')) {
+            $this->markTestSkipped('extension posix absente.');
+        }
+
+        $groups = array_values(array_diff(posix_getgroups(), [posix_getegid()]));
+
+        if ($groups === []) {
+            $this->markTestSkipped("l'utilisateur des tests n'appartient à aucun groupe secondaire.");
+        }
+
+        return $groups[0];
     }
 }
