@@ -21,12 +21,54 @@ class CachedValuestore extends Valuestore
     /**
      * Set the valuestore contents.
      *
+     * The file is replaced atomically: the values are written to a temporary
+     * file in the same directory, which is then renamed over the target. A
+     * concurrent reader sees the previous contents or the new ones, never an
+     * empty or partial file. When no temporary file can be created in that
+     * directory (not writable, missing), the file is written in place, as
+     * spatie/valuestore does.
+     *
      * @param  array $values
      * @return $this
      */
     protected function setContent(array $values): static
     {
-        return parent::setContent($this->cache = $values);
+        $this->cache = $values;
+
+        if ($values === []) {
+            return parent::setContent($values);
+        }
+
+        // A symbolic link is written through, not replaced by a regular file.
+        $target = realpath($this->fileName) ?: $this->fileName;
+        $directory = dirname($target);
+        $temporaryFile = @tempnam($directory, basename($target));
+
+        // tempnam() falls back to the system temporary directory when it
+        // cannot create the file in the given one: rename() would then cross
+        // filesystems and no longer be atomic.
+        if ($temporaryFile === false || dirname($temporaryFile) !== realpath($directory)) {
+            if ($temporaryFile !== false) {
+                @unlink($temporaryFile);
+            }
+
+            return parent::setContent($values);
+        }
+
+        // tempnam() creates the file with 0600 permissions.
+        chmod($temporaryFile, file_exists($target)
+            ? fileperms($target) & 0777
+            : 0666 & ~umask());
+
+        if (file_put_contents($temporaryFile, json_encode($values)) === false) {
+            @unlink($temporaryFile);
+
+            return $this;
+        }
+
+        rename($temporaryFile, $target);
+
+        return $this;
     }
 
     /**

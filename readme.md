@@ -28,6 +28,14 @@ Please refer to the [original package docs](https://github.com/spatie/valuestore
 $valuestore->clearCache();
 ```
 
+### Atomic writes
+
+The file is replaced atomically: the values are written to a temporary file in the same directory, which is then renamed over the target. A concurrent reader (another request, another process of a parallel test suite) sees the previous contents or the new ones, never an empty or partial file.
+
+- The permissions of the existing file are kept; a new file gets the permissions of a plain write.
+- A symbolic link is written through, not replaced.
+- When no temporary file can be created in the directory (not writable), the file is written in place, as `spatie/valuestore` does.
+
 ## Thanksware
 
 You are free to use this package, but I ask that you reach out to someone (not me) who has previously, or is currently, maintaining or contributing to an open source library you are using in your project and thank them for their work. Consider your entire tech stack: packages, frameworks, languages, databases, operating systems, frontend, backend, etc.
